@@ -47,9 +47,14 @@ implements those guarantees; it does not oversell them.
 
 ## Quick start
 
-### One-command setup (any project)
+### One-command setup (any project, from GitHub)
 ```bash
-npx adion-og init
+npm install -g github:adityasingh03rajput/adion-og
+adion-og init
+```
+Or run directly without global install:
+```bash
+npx -y github:adityasingh03rajput/adion-og init
 ```
 Configures `.mcp.json` (`adion-og-mcp`, which serves `.og` files and converts `.md`, `.js/.ts`, `.py`, `.json`, `.yaml`, `.docx`, `.xlsx`, `.pdf`, `.txt` on the fly), `AGENTS.md`, and `.claude/settings.local.json` (`PreToolUse` `Read` hook).
 

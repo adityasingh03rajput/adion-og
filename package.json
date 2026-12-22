@@ -8,10 +8,10 @@
     ".": "./og/index.js"
   },
   "bin": {
-    "adion-og": "./bin/og.js",
-    "adion-og-mcp": "./bin/og-mcp.js",
-    "og": "./bin/og.js",
-    "og-mcp": "./bin/og-mcp.js"
+    "adion-og": "bin/og.js",
+    "adion-og-mcp": "bin/og-mcp.js",
+    "og": "bin/og.js",
+    "og-mcp": "bin/og-mcp.js"
   },
   "scripts": {
     "test": "node --test tests/og.test.js",

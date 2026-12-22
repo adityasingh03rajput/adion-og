@@ -386,10 +386,28 @@ test('Python decorators stay attached to their function node', () => {
   assert.ok(ogText.includes('@lru_cache\n@staticmethod\ndef compute'));
 });
 
-test('PDF extractor decodes hex and UTF-16BE Tj strings', () => {
+test('PDF extractor decodes hex, UTF-16BE, and ASCII85Decode+FlateDecode streams', () => {
   const hexPdf = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Length 40 >>\nstream\nBT <00480069> Tj ET\nendstream\nendobj\n%%EOF', 'latin1');
   const res = og.transpileFile(hexPdf, { filename: 'hex.pdf' });
   assert.ok(res.ogText.includes('Hi'));
+
+  // Encode "BT (ASCII85 Works) Tj ET" with zlib + ASCII85
+  const comp = deflateSync(Buffer.from('BT (ASCII85 Works) Tj ET', 'latin1'));
+  const a85 = [];
+  for (let i = 0; i < comp.length; i += 4) {
+    const slice = comp.subarray(i, i + 4);
+    const pad = 4 - slice.length;
+    let v = 0;
+    for (let j = 0; j < 4; j++) v = v * 256 + (j < slice.length ? slice[j] : 0);
+    if (v === 0 && pad === 0) { a85.push('z'); continue; }
+    const digits = [];
+    for (let j = 0; j < 5; j++) { digits.unshift(String.fromCharCode((v % 85) + 33)); v = Math.floor(v / 85); }
+    a85.push(digits.slice(0, 5 - pad).join(''));
+  }
+  const a85Stream = a85.join('') + '~>';
+  const a85Pdf = Buffer.from(`%PDF-1.4\n1 0 obj\n<< /Filter [/ASCII85Decode /FlateDecode] >>\nstream\n${a85Stream}\nendstream\nendobj\n%%EOF`, 'latin1');
+  const a85Res = og.transpileFile(a85Pdf, { filename: 'a85.pdf' });
+  assert.ok(a85Res.ogText.includes('ASCII85 Works'));
 });
 
 test('toClaudeCodeHook denies raw Read and returns index in permissionDecisionReason', () => {

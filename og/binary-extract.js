@@ -282,6 +282,43 @@ function extractTextFromPdfStream(content) {
   return chunks.join('\n').trim();
 }
 
+function decodeAscii85(str) {
+  let s = str.replace(/\s+/g, '');
+  if (s.startsWith('<~')) s = s.slice(2);
+  const eod = s.indexOf('~>');
+  if (eod >= 0) s = s.slice(0, eod);
+  const out = [];
+  let group = [];
+  const flush = (padLen = 0) => {
+    while (group.length < 5) group.push(84); // 'u' - 33 = 84
+    let v = 0;
+    for (const d of group) v = v * 85 + d;
+    const bytes = [(v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff];
+    const keep = padLen ? 4 - padLen : 4;
+    for (let i = 0; i < keep; i++) out.push(bytes[i]);
+    group = [];
+  };
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === 'z' && group.length === 0) {
+      out.push(0, 0, 0, 0);
+      continue;
+    }
+    const code = s.charCodeAt(i) - 33;
+    if (code < 0 || code > 84) continue;
+    group.push(code);
+    if (group.length === 5) flush(0);
+  }
+  if (group.length >= 2) flush(5 - group.length);
+  return Buffer.from(out);
+}
+
+function decodeAsciiHex(str) {
+  const clean = str.replace(/[^0-9a-fA-F]/g, '');
+  const padded = clean.length % 2 ? clean + '0' : clean;
+  return Buffer.from(padded, 'hex');
+}
+
 export function extractPdf(buf) {
   const raw = (Buffer.isBuffer(buf) ? buf : Buffer.from(buf)).toString('latin1');
   const pages = [];
@@ -289,23 +326,31 @@ export function extractPdf(buf) {
 
   for (const m of raw.matchAll(/<<([\s\S]*?)>>\s*stream(?:\r\n|\n|\r)([\s\S]*?)(?:\r\n|\n|\r)?endstream/g)) {
     const dict = m[1];
-    const streamStr = m[2];
-    let decoded = streamStr;
+    let curBuf = Buffer.from(m[2], 'latin1');
+    const filters = [...dict.matchAll(/\/(ASCII85Decode|ASCIIHexDecode|FlateDecode)\b/g)].map((f) => f[1]);
 
-    if (/\/FlateDecode\b/.test(dict)) {
-      const sBuf = Buffer.from(streamStr, 'latin1');
-      try {
-        decoded = inflateSync(sBuf).toString('latin1');
-      } catch {
+    let failed = false;
+    for (const filter of filters) {
+      if (filter === 'ASCII85Decode') {
+        curBuf = decodeAscii85(curBuf.toString('latin1'));
+      } else if (filter === 'ASCIIHexDecode') {
+        curBuf = decodeAsciiHex(curBuf.toString('latin1'));
+      } else if (filter === 'FlateDecode') {
         try {
-          decoded = inflateRawSync(sBuf).toString('latin1');
+          curBuf = inflateSync(curBuf);
         } catch {
-          continue;
+          try {
+            curBuf = inflateRawSync(curBuf);
+          } catch {
+            failed = true;
+            break;
+          }
         }
       }
     }
+    if (failed) continue;
 
-    const txt = extractTextFromPdfStream(decoded);
+    const txt = extractTextFromPdfStream(curBuf.toString('latin1'));
     if (txt) pages.push(txt);
   }
 

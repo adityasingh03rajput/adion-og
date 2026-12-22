@@ -277,10 +277,17 @@ export function transpilePython(text) {
 
   const defRe = /^(?:async\s+)?(?:def|class)\s+([A-Za-z_]\w*)\b/;
   let i = 0;
+  let pendingDecorators = [];
   while (i < lines.length) {
     const line = lines[i];
     if (/^(?:import|from)\s+/.test(line)) {
+      if (pendingDecorators.length) { miscLines.push(...pendingDecorators); pendingDecorators = []; }
       importLines.push(line);
+      i++;
+      continue;
+    }
+    if (/^@[A-Za-z_]/.test(line)) {
+      pendingDecorators.push(line);
       i++;
       continue;
     }
@@ -291,9 +298,10 @@ export function transpilePython(text) {
       i++;
       while (i < lines.length && (lines[i].trim() === '' || /^\s+/.test(lines[i]))) i++;
       while (i > start + 1 && lines[i - 1].trim() === '') i--;
-      const bodyLines = lines.slice(start, i);
+      const bodyLines = [...pendingDecorators, ...lines.slice(start, i)];
+      pendingDecorators = [];
       let summary = '';
-      const docMatch = bodyLines.slice(1).join('\n').match(/^\s+(?:"""([\s\S]*?)"""|'''([\s\S]*?)''')/);
+      const docMatch = lines.slice(start + 1, i).join('\n').match(/^\s+(?:"""([\s\S]*?)"""|'''([\s\S]*?)''')/);
       if (docMatch) summary = (docMatch[1] ?? docMatch[2]).trim();
       const id = uniqueId(sym, used);
       symbolMap.set(sym, id);
@@ -308,9 +316,14 @@ export function transpilePython(text) {
       }));
       continue;
     }
+    if (pendingDecorators.length && line.trim() !== '') {
+      miscLines.push(...pendingDecorators);
+      pendingDecorators = [];
+    }
     miscLines.push(line);
     i++;
   }
+  if (pendingDecorators.length) miscLines.push(...pendingDecorators);
 
   const finalNodes = [];
   if (importLines.length) {

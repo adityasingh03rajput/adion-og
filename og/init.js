@@ -1,6 +1,8 @@
 // og/init.js — One-command `adion-og init` setup for .mcp.json, AGENTS.md,
 // and Claude Code PreToolUse Read hook. Pure-ish (takes io) for unit testing.
 
+export const GITHUB_PKG = 'github:adityasingh03rajput/adion-og';
+
 const AGENTS_MARKER = '<!-- adion-og -->';
 const AGENTS_SNIPPET = `${AGENTS_MARKER}
 ## ObjectGraph (\`.og\`) & Selective Reading
@@ -29,7 +31,7 @@ export async function initProject(opts = {}, io) {
     existing.mcpServers = existing.mcpServers || {};
     existing.mcpServers['adion-og'] = {
       command: 'npx',
-      args: ['-y', 'adion-og-mcp', mcpTarget],
+      args: ['-y', GITHUB_PKG, 'mcp', mcpTarget],
     };
     await io.writeFile(mcpPath, JSON.stringify(existing, null, 2) + '\n');
     actions.push(`configured ${mcpPath} (adion-og MCP server)`);
@@ -62,7 +64,7 @@ export async function initProject(opts = {}, io) {
     if (!already) {
       cfg.hooks.PreToolUse.push({
         matcher: 'Read',
-        hooks: [{ type: 'command', command: 'npx -y adion-og hook' }],
+        hooks: [{ type: 'command', command: `npx -y ${GITHUB_PKG} hook --claude` }],
       });
       await io.writeFile(hookPath, JSON.stringify(cfg, null, 2) + '\n');
       actions.push(`configured ${hookPath} (Read PreToolUse hook)`);

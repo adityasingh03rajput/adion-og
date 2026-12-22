@@ -6,7 +6,7 @@ import { deflateRawSync, deflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import * as og from '../og/index.js';
-import { transformPayload } from '../hooks/read-interceptor.js';
+import { transformPayload, toClaudeCodeHook } from '../hooks/read-interceptor.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const guideText = readFileSync(join(root, 'examples/objectgraph-guide.og'), 'utf8');
@@ -351,10 +351,11 @@ test('init command creates .mcp.json, AGENTS.md, and Read hook idempotently', as
   };
   assert.equal(await og.runCli(['init', 'proj', '--mcp-target', 'docs'], io), 0);
   const mcp = JSON.parse(fsMap['proj/.mcp.json']);
-  assert.deepEqual(mcp.mcpServers['adion-og'].args, ['-y', 'adion-og-mcp', 'docs']);
+  assert.deepEqual(mcp.mcpServers['adion-og'].args, ['-y', 'github:adityasingh03rajput/adion-og', 'mcp', 'docs']);
   assert.ok(fsMap['proj/AGENTS.md'].includes('og_search_index'));
   const hook = JSON.parse(fsMap['proj/.claude/settings.local.json']);
   assert.equal(hook.hooks.PreToolUse[0].matcher, 'Read');
+  assert.ok(hook.hooks.PreToolUse[0].hooks[0].command.includes('github:adityasingh03rajput/adion-og'));
 
   // Re-run is idempotent (no duplicate AGENTS.md snippet or hook)
   assert.equal(await og.runCli(['init', 'proj'], io), 0);
@@ -375,4 +376,35 @@ test('createWorkspaceLoader converts non-.og files on the fly', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('Python decorators stay attached to their function node', () => {
+  const py = '@lru_cache\n@staticmethod\ndef compute(x):\n    return x * 2\n';
+  const { ogText, doc } = og.transpileFile(py, { filename: 'dec.py' });
+  assert.equal(doc.nodes.length, 1);
+  assert.equal(doc.nodes[0].id, 'compute');
+  assert.ok(ogText.includes('@lru_cache\n@staticmethod\ndef compute'));
+});
+
+test('PDF extractor decodes hex and UTF-16BE Tj strings', () => {
+  const hexPdf = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Length 40 >>\nstream\nBT <00480069> Tj ET\nendstream\nendobj\n%%EOF', 'latin1');
+  const res = og.transpileFile(hexPdf, { filename: 'hex.pdf' });
+  assert.ok(res.ogText.includes('Hi'));
+});
+
+test('toClaudeCodeHook denies raw Read and returns index in permissionDecisionReason', () => {
+  const load = () => guideText;
+  const rewritten = transformPayload({ tool_name: 'Read', tool_input: { file_path: 'guide.og' } }, load);
+  const cc = toClaudeCodeHook(rewritten);
+  assert.equal(cc.hookSpecificOutput.permissionDecision, 'deny');
+  assert.ok(cc.hookSpecificOutput.permissionDecisionReason.includes('overview|concept'));
+});
+
+test('MCP handler deduplicates skip-if-known dependencies across calls', async () => {
+  const doc = og.parseOg('::node[id=main type=concept]\n::full\nMain\n::end\n::edges\n  ->[:requires] bg\n::end\n::end\n::node[id=bg type=concept skip-if-known=true]\n::full\nBackground detail here.\n::end\n::end\n');
+  const handle = og.createMcpHandler([{ name: 'd.og', doc }]);
+  const r1 = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'og_resolve_context', arguments: { ids: ['main'] } } });
+  const r2 = await handle({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'og_resolve_context', arguments: { ids: ['main'] } } });
+  assert.ok(r1.result.content[0].text.includes('Background detail here'));
+  assert.ok(!r2.result.content[0].text.includes('Background detail here'));
 });

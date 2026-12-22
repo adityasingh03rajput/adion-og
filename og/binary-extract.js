@@ -234,31 +234,42 @@ function decodePdfLiteral(s) {
 function decodePdfHex(hex) {
   const clean = hex.replace(/\s+/g, '');
   const padded = clean.length % 2 ? clean + '0' : clean;
-  let out = '';
+  const bytes = [];
   for (let i = 0; i < padded.length; i += 2) {
-    const code = parseInt(padded.slice(i, i + 2), 16);
-    if (code >= 32 && code !== 127) out += String.fromCharCode(code);
+    bytes.push(parseInt(padded.slice(i, i + 2), 16));
   }
-  return out;
+  // UTF-16BE with BOM (FE FF) or 2-byte ASCII-in-UTF-16BE (00 XX)
+  if ((bytes[0] === 0xfe && bytes[1] === 0xff) || (bytes.length >= 4 && bytes.length % 2 === 0 && bytes[0] === 0x00 && bytes[1] >= 0x20)) {
+    const start = (bytes[0] === 0xfe && bytes[1] === 0xff) ? 2 : 0;
+    let out = '';
+    for (let i = start; i + 1 < bytes.length; i += 2) {
+      const code = (bytes[i] << 8) | bytes[i + 1];
+      if (code >= 32 && code !== 127) out += String.fromCharCode(code);
+    }
+    return out;
+  }
+  return bytes.filter((c) => c >= 32 && c !== 127).map((c) => String.fromCharCode(c)).join('');
 }
 
 function extractTextFromPdfStream(content) {
   const chunks = [];
-  // Match BT ... ET text blocks (or whole stream if no BT/ET)
   const btBlocks = [...content.matchAll(/\bBT\b([\s\S]*?)\bET\b/g)].map((m) => m[1]);
   const targets = btBlocks.length ? btBlocks : [content];
 
   for (const blk of targets) {
     const lines = [];
-    // Parse (...) Tj, [...] TJ, (...) ', (...) "
-    const tokenRe = /\(((?:\\.|[^\\()])*)\)\s*(?:Tj|'|")|\[((?:[^[\]]|\((?:\\.|[^\\()])*\))*)\]\s*TJ/g;
+    // Parse (...) Tj, <hex> Tj, [...] TJ, (...) ', (...) "
+    const tokenRe = /\(((?:\\.|[^\\()])*)\)\s*(?:Tj|'|")|<([0-9a-fA-F\s]+)>\s*(?:Tj|'|")|\[((?:[^[\]]|\((?:\\.|[^\\()])*\))*)\]\s*TJ/g;
     for (const m of blk.matchAll(tokenRe)) {
       if (m[1] !== undefined) {
         const t = decodePdfLiteral(m[1]).trim();
         if (t) lines.push(t);
       } else if (m[2] !== undefined) {
+        const t = decodePdfHex(m[2]).trim();
+        if (t) lines.push(t);
+      } else if (m[3] !== undefined) {
         const parts = [];
-        for (const pm of m[2].matchAll(/\(((?:\\.|[^\\()])*)\)|<([0-9a-fA-F\s]+)>/g)) {
+        for (const pm of m[3].matchAll(/\(((?:\\.|[^\\()])*)\)|<([0-9a-fA-F\s]+)>/g)) {
           if (pm[1] !== undefined) parts.push(decodePdfLiteral(pm[1]));
           else if (pm[2] !== undefined) parts.push(decodePdfHex(pm[2]));
         }
@@ -276,7 +287,7 @@ export function extractPdf(buf) {
   const pages = [];
   const warnings = [];
 
-  for (const m of raw.matchAll(/<<([\s\S]*?)>>\s*stream\r?\n([\s\S]*?)\r?\n?endstream/g)) {
+  for (const m of raw.matchAll(/<<([\s\S]*?)>>\s*stream(?:\r\n|\n|\r)([\s\S]*?)(?:\r\n|\n|\r)?endstream/g)) {
     const dict = m[1];
     const streamStr = m[2];
     let decoded = streamStr;

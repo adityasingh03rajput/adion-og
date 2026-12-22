@@ -92,14 +92,18 @@ export function transformPayload(payload, loadText) {
   };
 }
 
-/** Example adaptation: Claude-Code-style PreToolUse additionalContext. */
+/**
+ * Adaptation for Claude Code PreToolUse hooks:
+ * Denies the raw whole-file Read on .og files so the full file is not loaded,
+ * and returns the compact index / resolved nodes in permissionDecisionReason.
+ */
 export function toClaudeCodeHook(result) {
   if (!result || result.action !== 'rewrite') return {};
   return {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
-      permissionDecision: 'allow',
-      additionalContext: result.content,
+      permissionDecision: 'deny',
+      permissionDecisionReason: `Blocked full Read of ${result.path} by adion-og. Use og_resolve_context (or the index/context below):\n\n${result.content}`,
     },
   };
 }
@@ -118,5 +122,7 @@ if (isDirect) {
   const result = transformPayload(payload, (p) => {
     try { return readFileSync(p, 'utf8'); } catch { return null; }
   });
-  process.stdout.write(JSON.stringify(result) + '\n');
+  const claudeMode = process.argv.includes('--claude') || payload?.hook_event_name === 'PreToolUse';
+  const out = claudeMode ? toClaudeCodeHook(result) : result;
+  process.stdout.write(JSON.stringify(out) + '\n');
 }

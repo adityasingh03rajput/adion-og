@@ -2,6 +2,7 @@
 // og — ObjectGraph (.og) converter, resolver and validator (CLI entry point).
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { runCli } from '../og/cli.js';
 
 const io = {
@@ -19,7 +20,7 @@ if (process.argv[2] === 'mcp' || process.argv[2] === 'hook') {
     ? new URL('./og-mcp.js', self)
     : new URL('../hooks/read-interceptor.js', self);
   const { spawnSync } = await import('node:child_process');
-  const r = spawnSync(process.execPath, [target.pathname, ...args], { stdio: 'inherit' });
+  const r = spawnSync(process.execPath, [fileURLToPath(target), ...args], { stdio: 'inherit' });
   process.exit(r.status ?? 1);
 } else {
   process.exitCode = await runCli(process.argv.slice(2), io);

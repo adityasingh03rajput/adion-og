@@ -113,6 +113,7 @@ export function selectDocs(docs, file) {
  */
 export function createMcpHandler(getDocs) {
   const load = () => (typeof getDocs === 'function' ? getDocs() : getDocs);
+  const session = new Set();
   const textResult = (text, extra = {}) => ({
     content: [{ type: 'text', text }],
     ...extra,
@@ -172,6 +173,7 @@ export function createMcpHandler(getDocs) {
                 passages: args.passages ?? 0,
                 query: args.query || '',
                 workspace: ws,
+                session: args.dedup === false ? null : session,
               });
               const header = [
                 `resolved: ${res.resolved.join(', ') || '(none)'}`,
@@ -193,6 +195,7 @@ export function createMcpHandler(getDocs) {
                 query: args.query || '', k: args.k ?? 3,
                 budget: args.budget ?? null, passages: args.passages ?? 0,
                 wholeThreshold: args.wholeThreshold ?? 0.85, workspace: ws,
+                session: args.dedup === false ? null : session,
               });
               const header = `mode=${res.mode} predictedShare=${res.predictedShare.toFixed(3)}\n\n`;
               return reply(textResult(header + res.text));

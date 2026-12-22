@@ -1,0 +1,40 @@
+{
+  "name": "adion-og",
+  "version": "0.3.0",
+  "description": "ObjectGraph (.og) converter, validator and resolver: turn Markdown into .og, then let agents read selectively through search_index/resolve_context (CLI + MCP server + read hook) instead of whole-file reads.",
+  "type": "module",
+  "main": "og/index.js",
+  "exports": {
+    ".": "./og/index.js"
+  },
+  "bin": {
+    "adion-og": "./bin/og.js",
+    "adion-og-mcp": "./bin/og-mcp.js",
+    "og": "./bin/og.js",
+    "og-mcp": "./bin/og-mcp.js"
+  },
+  "scripts": {
+    "test": "node --test tests/og.test.js",
+    "validate:example": "node bin/og.js validate examples/objectgraph-guide.og"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "objectgraph",
+    "og",
+    "markdown",
+    "mcp",
+    "llm",
+    "agents",
+    "context",
+    "bm25"
+  ],
+  "license": "MIT",
+  "files": [
+    "og/",
+    "bin/",
+    "hooks/",
+    "examples/"
+  ]
+}

@@ -1,0 +1,570 @@
+::meta
+title: ObjectGraph (.og) — A Native File Format for the Agentic Era
+source: arXiv:2604.27820v2, Mohit Dubey (Open Gigantic), 9 Dec 2026
+paper: https://arxiv.org/abs/2604.27820
+doi: https://doi.org/10.48550/arXiv.2604.27820
+license: CC BY 4.0 (paper); this guide is a worked example written to the paper's specification
+format-status: extension of Markdown; every Markdown file is already a valid ObjectGraph document
+::end
+
+::index
+overview | concept | all | 0.98 | objectgraph,.og,native file format,agentic era,markdown superset,selective reading
+syntax | concept | all | 0.98 | tag lines,::name,reserved names,three spaces,code fence exemption,backslash escape,attribute grammar
+nodes-and-blocks | concept | all | 0.97 | nodes,content blocks,dense,summary,full,steps,list,code,table,warning,note,example,reference,policy,edges,assertion,changelog,route,tests
+edges | concept | all | 0.97 | edges,requires,precedes,see-also,arrows -> <- <>,conditional edges,dependency closure,supersedes,contradicts,contains,related,elaborates
+scopes-and-facets | concept | all | 0.98 | scope,role views,role variants,facets,when,env,split files,view independence,reader context
+api-keys | step | orchestrator | 0.95 | vault,prod api key,kv secret,export session key
+api-keys | step | worker | 0.95 | api key,request from orchestrator,get_secret
+deploy-window | step | all | 0.90 | production deploy window,freeze,change window
+deploy-window | step | all | 0.90 | staging deploy window,dev deploy window,continuous deploy
+protocol | concept | all | 0.98 | search_index,resolve_context,two-call protocol,depth 3,prerequisites first,missing identifiers,BM25 hints,index forms plain compact hinted
+delivery-and-budgets | concept | all | 0.96 | dense level,full level,passage delivery,token budget,read whole or selective,skip-if-known,hint line,de-duplication
+markdown-conversion | concept | all | 0.97 | transpiler,implicit nodes,_preamble,slug identifiers,contains edges,fidelity check phi,exact conversion,og render,YAML front matter,600 token split
+assertions | assertion | all | 0.95 | assertion,post-condition,trigger after,check command,file_exists,on-pass on-fail,retry limit,escalate,changelog node
+evaluation | concept | all | 0.92 | benchmark,914 questions,272 documents,93.9 percent accuracy,59 percent tokens,BM25 comparison,evidence recall law,R2 0.99,single model limitation,workspace 30558 files
+paper-runbook-example | example | all | 0.99 | worked example,runbook,install node,virtualenv,configure,dense steps warning edges,role variants api-keys
+__changelog | meta | all | 1.00 | changelog,change records,date action node note
+::end
+
+::node[id=overview type=concept confidence=0.98 updated=2026-12-22 entry=true title="What ObjectGraph (.og) is"]
+::dense
+objectgraph|.og|native file format|agentic era|markdown superset|selective reading
+::end
+::summary
+ObjectGraph (.og) extends Markdown with typed nodes, typed edges, role scopes and an in-file index, so a language-model agent can read an index first and then fetch only the nodes it needs instead of receiving the whole file.
+::end
+::full
+Agents built on language models take their instructions from documents such as skill files, runbooks, plans and reference pages. Almost all are written in Markdown, and the usual practice is to place the whole file in the model's context. ObjectGraph keeps one plain-text file and adds exactly the structure needed for selective reading: a document cut into addressable **nodes**, labeled **edges** between nodes, a **scope** on each node, and an **index** that can be regenerated from the nodes.
+
+Three properties define the format:
+
+- **Markdown-compatible, both ways.** Every Markdown file with no tag lines parses as an ObjectGraph document (its level-1/level-2 sections become implicit nodes), and `og render` writes any ObjectGraph document back as plain Markdown with no tags. Adoption is incremental: add one tag at a time.
+- **Self-contained.** Selective reading needs only a parser — no vector store, no indexing service, no state outside the file. The index lives in the file and is a cache of information carried by the nodes.
+- **Content-preserving.** Conversion may add structure and routing metadata, but may not paraphrase, reorder or drop content; fidelity is checked mechanically, line by line (verification on 30,550 public Markdown files is reported in the paper).
+
+What it is **not**: a security boundary (a file is plain text anyone with the file can read in full), and not a retrieval-quality breakthrough — at equal token budgets the paper finds no accuracy advantage over BM25 over the same nodes. The gains are cheaper reading of long documents at equal accuracy, dependency-aware delivery, role/facet views enforced by a host-side resolver, and cross-file workspaces.
+::end
+::reference
+Dubey, Mohit. ".OG: A Native File Format for the Agentic Era." arXiv:2604.27820v2 [cs.AI], 9 Dec 2026 (44 pages, 5 figures, 17 tables). DOI 10.48550/arXiv.2604.27820. License CC BY 4.0. Subjects: cs.AI (primary), cs.DB, cs.IR, cs.MA. ACM classes I.2.7; H.3.3; I.7.2.
+::end
+::edges
+  ->[:precedes] syntax
+  ->[:contains] syntax
+  ->[:see-also] evaluation
+::end
+::route
+what is an og file
+native format for agents
+why not just markdown
+objectgraph explained
+::end
+::tests
+What is ObjectGraph (.og) and how does it extend Markdown?
+Is every Markdown file a valid ObjectGraph document?
+What does selective reading mean for an agent?
+::end
+::end # overview
+
+::node[id=syntax type=concept confidence=0.98 updated=2026-12-22 title="Syntax, tag lines and the Appendix A grammar"]
+::dense
+tag lines|::name|reserved names|three spaces|code fence exemption|backslash escape|attribute grammar
+::end
+::full
+The syntax is **line oriented**. A line is a *tag line* when, after **at most three spaces** of indentation, it consists of `::`, a reserved name, an optional bracketed attribute list, and an optional trailing comment. Every other line is a *content line* (Markdown, unless a reader tokenizes it as something else).
+
+There are **22 reserved names**: three file-level blocks (`meta`, `schema`, `index`), the container `node`, **seventeen content blocks**, and the terminator `end`. A line starting `::` followed by any other word is ordinary content — unless the word is an extension name (`x-...`) declared in the file's `::schema` block. Nodes never nest and content blocks never nest, so a reader is a **three-state machine with no stack**: outside a node, inside a node, inside a block.
+
+Rules that make mixing tags and Markdown safe:
+
+- **Code fences shield content.** Inside a Markdown code fence no line is a tag line, so documentation *about* ObjectGraph can quote ObjectGraph verbatim. Fences are recognised at any indentation and after a list marker (more permissive than CommonMark).
+- **Backslash escape.** A content line that would otherwise read as `::end` or `::node` is written with a leading backslash; the reader removes one backslash. Generally: a content line whose first non-space characters are backslashes followed by `::` loses one backslash when read.
+- **Raw blocks.** A block whose body opens a fence and never closes it carries the attribute `raw`, and its body is then read literally.
+- **Attributes.** `key=value` pairs separated by whitespace; a bare key means `true`; values may be bare, single-quoted, or double-quoted (in double quotes, backslash escapes `"` and `\`). Unknown attributes are preserved, not rejected.
+- **Tag syntax coincides with generic Markdown directives** (`::name[...]` is the leaf form of the directive syntax proposed for CommonMark), so a directive-aware Markdown parser accepts tag lines, though it does not interpret their attributes.
+::end
+::code
+document     = { file-block | node | content-line } ;
+file-block   = ( "::meta" | "::schema" | "::index" ) NL { content-line } end ;
+node         = "::node" "[" attributes "]" NL { block | content-line } end ;
+block        = "::" block-name [ "[" attributes "]" ] NL { content-line } end ;
+block-name   = "dense" | "summary" | "full" | "steps" | "list" | "code" | "table"
+             | "warning" | "note" | "example" | "reference" | "policy"
+             | "edges" | "assertion" | "changelog" | "route" | "tests"
+             | extension ;
+extension    = "x-" name ;          (* only if listed under "blocks" in ::schema *)
+end          = "::end" [ ws comment ] NL ;
+comment      = "#" { char } ;
+attributes   = attribute { ws attribute } ;
+attribute    = key [ "=" value ] ;
+key          = ( letter | "_" ) { letter | digit | "_" | "-" } ;
+value        = bare | '"' { escaped-char } '"' | "'" { char - "'" } "'" ;
+bare         = { char - ( ws | '"' | "'" | "]" ) } ;
+edge         = arrow "[" ":" label [ ws "condition=" quoted ] "]" ws target ;
+target       = node-id | path "#" node-id ;   (* path relative to the workspace root *)
+when         = facet "=" value { "," value } { ws facet "=" value { "," value } } ;
+arrow        = "->" | "<-" | "<>" ;
+index-row    = node-id "|" type "|" scope "|" confidence "|" keyword { "," keyword } ;
+::end
+::list
+The 22 reserved names, by kind:
+
+- File-level blocks: meta, schema, index
+- Container: node
+- Content blocks (17): dense, summary, full, steps, list, code, table, warning, note, example, reference, policy, edges, assertion, changelog, route, tests
+- Terminator: end
+::end
+::warning
+Because `::` at line start (up to 3 spaces of indentation) is structural, prose examples of tag lines must live inside a code fence, be indented at least four spaces, or be backslash-escaped — otherwise the parser will treat them as tags and your document structure will silently change.
+::end
+::edges
+  ->[:requires] overview
+  ->[:see-also condition='query contains grammar'] protocol
+  ->[:see-also] paper-runbook-example
+::end
+::route
+how do og tags work
+double colon syntax
+attributes brackets
+EBNF grammar appendix a
+::end
+::tests
+How many reserved names does ObjectGraph have?
+What happens to a ::node line inside a code fence?
+How are attributes without values interpreted?
+::end
+::end # syntax
+
+::node[id=nodes-and-blocks type=concept confidence=0.97 updated=2026-12-22 title="Nodes, attributes and the seventeen content blocks"]
+::dense
+nodes|content blocks|dense|summary|full|steps|list|code|table|warning|note|example|reference|policy|edges|assertion|changelog|route|tests
+::end
+::full
+A **node** is the addressable unit an agent asks for by identifier — an id that survives edits elsewhere in the file. The node tag requires `id`; everything else is optional:
+
+- `type` — `concept`, `step`, `warning`, `example`, `assertion` or `meta` (extensible via the `::schema` block). A node containing an ordered list conventionally gets type `step`.
+- `scope` — a role name/set, or `all` (the default when absent).
+- `confidence` — author's confidence in [0,1] that the content is current.
+- `updated` — date last updated; `entry=true` — advisory flag marking a recommended entry point (see `overview` above).
+- `skip-if-known` — background material a resolver may replace with a one-line stub when it reaches it again in a session (a node requested directly by id is always delivered in full).
+- `title` — human title; also the keyword source when a node has no `dense` block.
+- Added for deployment (Section 7 of the paper): `when` (context facets, see `scopes-and-facets`), `status` (lifecycle; deprecated nodes leave the index), `owner`, `review-by`.
+
+The node body is an ordered list of typed **blocks**. Content lines inside a node but outside any block form an implicit `full` block, so the shortest node is a tag line, some Markdown, and the terminator. The types record what Markdown leaves implicit: that a list is a procedure whose order matters, that a passage is a warning, that a block is code that must not be reflowed.
+
+Delivery levels matter as much as block types: at the **dense** level a resolver returns only the keyword line (or the summary if there is no dense block), plus any warnings and policies; at the **full** level it returns content blocks, with `edges` rendered as one line. `warning` and `policy` blocks are returned at **every** level and under **every** budget. `route` and `tests` blocks are **never** delivered (see below).
+::end
+::table
+Block | Body | Returned by the resolver
+dense | keywords separated by \|, at most 32 tokens | at the dense level; source of index keywords
+summary | one or two sentences | as the dense form if there is no dense block
+full, list, note, example, reference | Markdown | at the full level
+steps | ordered actions | at the full level
+code, table | verbatim text | at the full level
+warning | safety-relevant Markdown | at every level
+edges | edge declarations | as one line at the full level
+assertion | a post-condition | at the full level; never executed
+changelog | change records | at the full level
+policy | a rule that must be followed | at every level and under every budget
+route, tests | search phrases; test questions | never
+::end
+::note
+Nine block kinds hold Markdown; eight hold raw text (dense, code, table, edges, assertion, changelog, route, tests — plus attributes where meaningful). A `route` block lists other names, phrasings and tasks under which a node might be sought, one per line: the resolver adds this text to what it matches against and never delivers it, so it improves selection at zero delivery cost (document expansion kept inside the file). A `tests` block lists questions that *should* select the node; `og test` runs them through the selector and reports the share landing in the first k results — a model-free accuracy predictor via the paper's recall law.
+::end
+::edges
+  ->[:requires] syntax
+  <>[:related] edges
+::end
+::route
+what can a node contain
+og block types list
+dense vs full level
+node attributes type scope confidence
+::end
+::tests
+Which blocks are returned at the dense level?
+Which blocks are never delivered to the reader?
+What may a node type be?
+::end
+::end # nodes-and-blocks
+
+::node[id=edges type=concept confidence=0.97 updated=2026-12-22 title="Typed edges between nodes"]
+::dense
+edges|requires|precedes|see-also|arrows -> <- <>|conditional edges|dependency closure|supersedes|contradicts|contains|related|elaborates
+::end
+::full
+An `edges` block declares labeled, directed edges **from or to the node that contains it**. The three arrow forms differ only in where the declaration is written:
+
+- `->[:label] target` — edge from this node to the target.
+- `<-[:label] target` — the same kind of edge in the opposite direction, declared at its target (i.e. target -> this node).
+- `<>[:label] target` — both directions.
+
+The eight core labels are `requires`, `precedes`, `see-also`, `supersedes`, `elaborates`, `contradicts`, `contains` and `related`; a document may declare more. Only **`requires` changes what the resolver returns**: it is followed transitively, so asking for a node also delivers its prerequisites (depth-limited, prerequisites first — see `protocol`). The other seven labels are reported to the reader as part of the node but trigger no delivery.
+
+An edge may carry one condition, `condition='query contains TEXT'`, and is then active only for requests whose query contains that text. Edge targets name node *identifiers*, so each role resolves a target to the variant visible in its own view; an edge whose target is not visible does not exist for that reader. In a workspace a target may be a cross-file reference `path#id`.
+::end
+::code
+  ->[:requires] concept-virtualenv
+  <-[:requires] deploy-prod
+  <>[:related]  troubleshoot
+  ->[:see-also condition='query contains k8s'] kubernetes-deploy
+::end
+::note
+In this guide: `requires` chains the reading order (overview <- syntax <- nodes <- edges ...), `precedes` marks sequence without forcing delivery, `contains` marks the overview-to-syntax hierarchy, `related` is declared symmetrically with the bidirectional arrow, and the conditional `see-also` edge in `syntax` only fires for queries containing the word "grammar". The labels `supersedes`, `elaborates` and `contradicts` are for lifecycle/argument relations — e.g. a rewritten procedure superseding its predecessor, or an evaluation node elaborating the protocol. Only `requires` edges are followed by the resolver.
+::end
+::edges
+  ->[:requires] nodes-and-blocks
+::end
+::route
+og edge syntax arrows
+requires vs precedes
+conditional edge query contains
+cross file edge path id
+::end
+::tests
+Which edge label does the resolver follow transitively?
+What do the arrows ->, <- and <> mean?
+How does a conditional edge work?
+::end
+::end # edges
+
+::node[id=scopes-and-facets type=concept confidence=0.98 updated=2026-12-22 title="Scopes, role variants, facets and views"]
+::dense
+scope|role views|role variants|facets|when|env|split files|view independence|reader context
+::end
+::full
+A node's `scope` is a set of role names or the reserved value `all`. A role is an opaque string the host supplies with each request. A node is **visible** to a role if its scope contains `all` or that role; a request without a role sees only `all` nodes. The nodes visible to a reader form its **view** — every protocol result is computed from the view alone (proved: a result never depends on out-of-scope content).
+
+**Role variants.** Two nodes may share an identifier only if their scopes are **disjoint**, so no role ever sees both — the two `api-keys` nodes below are the paper's canonical example: same id, `orchestrator` sees the retrieval procedure, `worker` sees the request procedure. Edges name identifiers; each role resolves the identifier to its own variant. A file is *well formed* when ids are unique within every possible view; the validator reports violations as errors.
+
+**Facets.** A reader generalizes to a pair (role, context facets) — e.g. role + `env=prod`, `os=linux`, `region=eu`. A node may carry a facet condition `when=env=prod` or `when=env=staging,dev` (grammar rule `when` in `syntax`). A node is in the view only if it is not a draft, its scope admits the role, **and** every facet it names matches the reader's context. A reader without context sees no node that names a facet. Duplicate ids are legal when scopes are disjoint, or when some shared facet has disjoint value sets (the two `deploy-window` variants below). The split-file corollary: a file physically restricted to one reader's view can be handed to that reader directly, giving an actual guarantee at zero functional cost.
+::end
+::warning
+Scoping is a view, not access control. Anyone who can open the file can read all of it. Scope constraints bind an agent only when a host-side resolver holding the file is the agent's sole path to it and the role/facets are fixed by the host (as in the reference MCP server, whose root, role and facets are fixed at startup so a model cannot widen its own view).
+::end
+::edges
+  ->[:requires] nodes-and-blocks
+  ->[:see-also] api-keys
+::end
+::route
+who can see which node
+same id different roles
+environment specific instructions prod staging
+og visibility rules
+::end
+::tests
+When may two nodes share an identifier?
+What does a reader without a role see?
+What is a split file and why is it stronger than scoping?
+::end
+::end # scopes-and-facets
+
+::node[id=api-keys type=step scope=orchestrator confidence=0.95 updated=2026-12-22 title="Retrieve the production API key (orchestrator view)"]
+::dense
+vault|prod api key|kv secret|export session key
+::end
+Retrieve the production key from Vault and export it for this session.
+::end
+
+::node[id=api-keys type=step scope=worker confidence=0.95 updated=2026-12-22 title="Request the production API key (worker view)"]
+::dense
+api key|request from orchestrator|get_secret
+::end
+Keys are held by the orchestrator. Request one with `get_secret('prod/api-key')`.
+::end
+
+::node[id=deploy-window type=step scope=all when=env=prod confidence=0.90 updated=2026-12-22 status=current owner=platform review-by=2027-06-30 title="Production deploy window"]
+::dense
+production deploy window|freeze|change window
+::end
+::steps
+1. Confirm the change freeze for non-emergency deploys is lifted.
+2. Deploy inside the approved window only; roll back outside it.
+3. Post the deploy notice referencing the change record.
+::end
+::warning
+A reader with no `env` facet in its context does not see this node at all — facet-gated content is invisible, not merely deprioritised.
+::end
+::end
+
+::node[id=deploy-window type=step scope=all when=env=staging,dev confidence=0.90 updated=2026-12-22 status=current owner=platform review-by=2027-06-30 title="Staging/dev deploy window"]
+::dense
+staging deploy window|dev deploy window|continuous deploy
+::end
+::steps
+1. Deploy at any time; no freeze applies outside production.
+2. Keep the staging environment seeded with production-shaped fixtures.
+::end
+::end
+
+::node[id=protocol type=concept confidence=0.98 updated=2026-12-22 title="The two-call query protocol and dependency resolution"]
+::dense
+search_index|resolve_context|two-call protocol|depth 3|prerequisites first|missing identifiers|BM25 hints|index forms plain compact hinted
+::end
+::summary
+An agent reads an .og file through a host-side resolver in two calls: `search_index(query)` returns the index rows of the reader's view, and `resolve_context(identifiers)` returns exactly the requested nodes plus their `requires` closure, prerequisites first.
+::end
+::steps
+1. **search_index(D, q, r)** — returns the index of the document for role r as text, one row per node of the view, in file order. The query is optional and does not filter rows (an implementation may, for very long indexes, return only the best lexical matches above a size limit). The caller — normally the model — chooses identifiers from these rows.
+2. **resolve_context(D, I, r)** — takes a list of identifiers and returns the corresponding nodes of the view together with every node they require, within a depth limit d (3 by default). Optional arguments select delivery level for requested nodes vs dependencies, pass the query for conditional edges, and attach a session for de-duplication.
+3. The resolver computes the closure by breadth-first search (requested nodes = distance 0), then orders the closure depth-first so every node is emitted once, after its prerequisites, in linear time. Identifiers with no visible node are reported as missing, never silently dropped. Cycles are handled: strongly connected parts still come out after everything they (transitively) require outside the cycle.
+::end
+::full
+**Index forms.** The index renders three ways: *plain* (`id|type|keywords`), *compact* (drops the type column and any keyword repeating a word of the identifier), and *hinted* (compact, with the h=3 rows whose text best matches the query marked — lexical hints computed by the resolver, which sees text the reader has not paid to receive). Marks can be sent as a separate one-line hint so the index itself is sent once per conversation.
+
+**Guarantees (proved in the paper).** The resolver returns *exactly* the depth-bounded `requires` closure of the request — no more, no less — each node once and after its prerequisites; and everything returned depends only on nodes inside the reader's view. These guarantees carry over to budgets, passage delivery, hints and workspaces.
+
+**Lexical path.** Matching uses BM25 (k1=1.2, b=0.75; terms lower-cased alphanumeric runs, plural s stripped). Applied to node text it gives a retrieval path that needs no model call at all — the paper's BM25@k baseline, statistically tied with model routing at equal budget.
+::end
+::policy
+A resolver must never deliver route or tests block content, and must deliver every warning and policy block of every returned node at every level and budget.
+::end
+::warning
+Model routing costs an extra model call per question and, at matched budget, showed no significant accuracy advantage over BM25 over the same nodes (94.2% vs 93.9% at 59% of file on the paper benchmark). Prefer the lexical path unless the two-section-question pattern — where model routing trended ahead — applies to your workload.
+::end
+::edges
+  ->[:requires] nodes-and-blocks
+  ->[:requires] edges
+  ->[:elaborates] evaluation
+::end
+::route
+how agents read og files
+resolver API search index resolve context
+dependency depth limit prerequisites
+hinted index compact index
+::end
+::tests
+What are the two protocol calls and what does each return?
+What is the default dependency depth?
+How are unknown identifiers handled?
+::end
+::end # protocol
+
+::node[id=delivery-and-budgets type=concept confidence=0.96 updated=2026-12-22 title="Delivery levels, budgets, passages and whole-vs-selective reading"]
+::dense
+dense level|full level|passage delivery|token budget|read whole or selective|skip-if-known|hint line|de-duplication
+::end
+::full
+**Levels.** Requested nodes and dependencies can each be rendered at the *full* level (all content blocks, edges as one line) or the *dense* level (dense keyword line — or summary — plus warnings and policies). Under a fixed token **budget**, the resolver computes the same closure in the same order, then shortens nodes one step at a time in a fixed order until it fits: dependencies first (farthest from the request first, cut to dense), requested nodes after all dependencies (last requested first); with a question given, a node is first cut to its 3, then 2, then 1 best-matching **passages**, and only then made dense. A prerequisite is shortened, never removed — a reader may need to know it exists even when it cannot afford its text. Warnings and policies survive every budget.
+
+**Passage delivery.** From each selected node, only the f paragraphs best matching the question (BM25) are returned, omissions marked, warnings/policies kept. Lists, procedures, tables and code are never cut; a node with no matching passage is returned whole. Passage delivery is the paper's clearest gain at small budgets: with about a fifth of the file it answers 78% of questions vs about 65% for whole nodes.
+
+**Whole or selective?** Expected selective share for k nodes is roughly index + k·(average fetched share); the reference `read` operation loads the whole file when the predicted share meets a threshold, and reads selectively otherwise. Short files lose both ways: below ~1,200 tokens selective reading still reads ~90% of the file and loses accuracy, so load whole. Halving tokens needs roughly T >= 16·k·c tokens of file (k = nodes fetched, c = index tokens per row, ~29 measured) — about 1,400 tokens for k=3. Read share falls as T^-1/2: a 4x longer file needs about half the share read.
+
+**Sessions.** Re-sending selected nodes every turn accumulates context m·rho times the file size and beats whole-file only if rho < 1/m (final context) or rho < 2/(m+1) (cumulative input). De-duplicating already-delivered nodes (with a static index sent once, hints on their own line) bounds context at about one file plus index; `skip-if-known` nodes degrade to one-line stubs when reached again as dependencies.
+::end
+::edges
+  ->[:requires] protocol
+::end
+::route
+token limit budget og
+cut nodes to passages
+when to load whole file
+context grows multi turn conversation
+::end
+::tests
+How does the budgeted resolver meet a token limit — by removing nodes or shortening them?
+What is never cut in passage delivery?
+Below what size should a file be loaded whole?
+::end
+::end # delivery-and-budgets
+
+::node[id=markdown-conversion type=concept confidence=0.97 updated=2026-12-22 title="Conversion from Markdown, implicit nodes and fidelity"]
+::dense
+transpiler|implicit nodes|_preamble|slug identifiers|contains edges|fidelity check phi|exact conversion|og render|YAML front matter|600 token split
+::end
+::steps
+1. Structural extraction (deterministic; the only stage that touches content): YAML front matter becomes a `meta` node holding it verbatim.
+2. Locate headings outside code fences (ATX and setext). Level-1/level-2 headings always open a node; deeper headings fold into the parent unless the parent would exceed 600 tokens, splitting down to level 4. Node ids are heading slugs; collisions are resolved by prefixing the parent id, then a numeric suffix. Each parent gets a `contains` edge to each child; an in-document anchor link becomes a `see-also` edge to the node holding the anchor.
+3. Type each node's lines into blocks per the mapping: fenced code -> code (byte-for-byte, fence/info string kept as attributes); pipe table -> table; ordered list -> steps; bullet list -> list; [!WARNING]/[!CAUTION]/[!DANGER]/[!IMPORTANT] alerts -> warning; [!NOTE]/[!TIP]/[!INFO] -> note; anything else -> full. A node with an ordered list is type `step`, others `concept`.
+4. Routing metadata: add a `dense` keyword line to every node lacking one (default provider: TF-IDF terms weighted by title occurrences; a language-model provider may be substituted) and build the index. This stage can only insert dense blocks and index rows — it cannot alter content.
+5. Fidelity check with an independently written line classifier: code-block bodies byte-for-byte, table rows/headings/other lines whitespace-collapsed, plus document order. Exact conversion means identical multisets *and* identical sequence; the tool refuses output with fidelity phi < 0.95 (phi penalises added lines at lambda = 0.02).
+::end
+::full
+**Implicit nodes** make the reverse direction free: outside nodes and file-level blocks, content lines are ordinary Markdown grouped into implicit nodes. A level-1/2 heading starts a node named by its slug (made unique with a numeric suffix); content before the first such heading is a node named `_preamble`. So a plain Markdown file used as-is is the paper's "MD" condition — readable through the same protocol with a heading-derived index, at somewhat higher read share because heading sections are coarser than transpiled nodes (in the longest third of the benchmark corpus: 54% of file read vs 30% for nodes, at equal accuracy).
+::end
+::note
+The CLI surface of the reference implementation: og validate, index, resolve, read, transpile, render, fmt, split, hash, test, stats, workspace. `og render` is the plain-Markdown exit path; `og fmt` regenerates the index cache.
+::end
+::code
+og transpile notes.md > notes.og
+og validate notes.og
+og index notes.og
+og resolve notes.og install configure
+og render notes.og > notes.md
+::end
+::edges
+  ->[:requires] syntax
+::end
+::route
+convert markdown to og
+md file becomes og automatically
+fidelity exact conversion check
+preamble node slug heading
+::end
+::tests
+How are node identifiers generated during transpilation?
+What does the fidelity check compare?
+What do implicit nodes mean for a plain Markdown file?
+::end
+::end # markdown-conversion
+
+::node[id=assertions type=assertion confidence=0.95 updated=2026-12-22 title="Assertions, change records and the __changelog node"]
+::dense
+assertion|post-condition|trigger after|check command|file_exists|on-pass on-fail|retry limit|escalate|changelog node
+::end
+::full
+An `assertion` block states a **post-condition for another node** and what to do when it fails. Assertions are declarative: the library parses them and exposes the decision rule — after the guarded node has run j times and a check fails, the next action is `on-fail` if it is not a retry or j is within its limit, else `on-fail-after-retries`. The library runs nothing unless the host supplies an executor:
+
+So in this guide, after the `syntax` node has been applied, a host *could* check that this very file exists and parses, retry the syntax node twice on failure, then escalate.
+::end
+::assertion
+  trigger:  after[syntax]
+  check:    file_exists('objectgraph-guide.og')
+  check:    command('og validate objectgraph-guide.og') matches 'valid'
+  on-pass:  ->[:proceed] protocol
+  on-fail:  ->[:retry limit=2] syntax
+  on-fail-after-retries: ->[:escalate] evaluation
+  timeout:  30s
+::end
+::warning
+A host that executes assertion checks is executing commands taken from a document. Treat them as untrusted input: assertions are parsed and decided by the library, but never executed by it. Do not supply an executor for files you do not trust.
+::end
+::full
+A node conventionally named `__changelog` (see the last node of this file) holds dated change records of the form `date | action | node-id | note`. A reader that last saw the file on a given date can obtain the identifiers changed since, and fetch only those — the format's cheap incremental-sync story, alongside content hashes and conditional writes in the workspace layer.
+::end
+::edges
+  ->[:requires] syntax
+  ->[:see-also] __changelog
+::end
+::route
+post-condition checks og
+retry on failure procedure
+what changed since date changelog
+::end
+::tests
+What does an assertion block declare?
+Does the reference library execute assertion commands?
+How do change records enable fetching only what changed?
+::end
+::end # assertions
+
+::node[id=evaluation type=concept skip-if-known=true confidence=0.92 updated=2026-12-22 title="Benchmark results, the recall law, and limitations"]
+::dense
+benchmark|914 questions|272 documents|93.9 percent accuracy|59 percent tokens|BM25 comparison|evidence recall law|R2 0.99|single model limitation|workspace 30558 files
+::end
+::table
+Condition | Read share | Accuracy
+Whole file | 100% | 97.2%
+Protocol (OG, model routing) | 59% | 93.9% (94.8% with one retry)
+BM25 over same nodes, same budget | ~59% | 94.2% (protocol vs BM25: p = 0.78, n.s.)
+Embedding retrieval, same node count | — | 6.2 points below BM25
+Plain Markdown headings, same protocol | ~70% | 92.3% (vs 92.7% on transpiled nodes)
+Passage delivery, ~20% of file | ~20% | 78% (whole nodes at same share: ~65%)
+Longest third of corpus, protocol | ~30% | 92.8-94.4% (whole file: 98.0%)
+Workspace search, 30,558 files, top-5 nodes | constant per question | evidence found for 78.6%
+::end
+::full
+Setup: 914 questions over 272 documents from public repositories (mean ~3,000 tokens, max ~14,000), sixteen reading conditions (whole file; Markdown heading sections and transpiled nodes, each routed by model-from-index, BM25, or embeddings, at k=2..5 nodes, with/without retry and model-written edges), 95% bootstrap intervals and exact McNemar tests with Holm correction. The three regularities that explain the results:
+
+1. **Accuracy is affine in evidence recall (R² = 0.99).** Given the evidence, the model answers correctly ~96.7% of the time regardless of condition; no condition that read less beat the whole file, so less-context-is-better effects were not observed. A format changes accuracy only by changing recall.
+2. **Read share falls as T^-0.54** (theory: T^-1/2), because optimal node count grows as sqrt(T) balancing index cost against node size. Below ~1,200 tokens the protocol reads ~90% of the file — load whole.
+3. **Multi-turn context accumulates**: re-sending selective readings costs more than whole-file by turn 4 unless nodes are de-duplicated and the index sent once (see delivery-and-budgets).
+
+Component findings: segmentation into transpiled nodes (not heading sections) is where the savings live on long files; the in-file index enables model routing but costs ~29.9 tokens per node row; declared `requires` edges added by a model (621 edges) helped slightly (OG-HM+R); model-written keywords did not beat TF-IDF hints significantly.
+::end
+::warning
+Limitations stated by the author: questions were written by a model and anchored to quoted evidence (favouring lexical selection, likely understating semantic routing); no whole-document questions (summaries) and no procedure questions, where edges/order would matter most; a **single** answering model (DeepSeek v4.1-flash, reasoning off) and a **single** unvalidated grader (Gemma 4), with the question generator being the answering model at different settings — accuracies are specific to that model; corpus is English technical prose at lengths where whole-file loading is cheap (the least favourable setting for the format); all documents were machine-transpiled, none hand-written in .og; authoring/maintenance effort and human-tooling interaction were not measured; role scoping, facets, split files, assertions and change records rest on proofs and operational tests, not task evaluation. Single-author paper from the vendor ("Open Gigantic"); arXiv only, not peer reviewed; the paper states spec, implementation, corpus, questions and scripts are released under Apache-2.0.
+::end
+::edges
+  ->[:requires] protocol
+  ->[:elaborates] delivery-and-budgets
+::end
+::route
+og benchmark results accuracy tokens
+does og beat BM25 whole file
+evidence recall law
+paper limitations single model
+::end
+::tests
+How accurate is whole-file reading versus protocol reading on the benchmark?
+Is the protocol significantly better than BM25 at equal budget?
+What are the three regularities from the evaluation?
+::end
+::end # evaluation
+
+::node[id=paper-runbook-example type=example confidence=0.99 updated=2026-12-22 title="Worked example: the paper's deployment-runbook fragment"]
+::dense
+worked example|runbook|install node|virtualenv|configure|dense steps warning edges|role variants api-keys
+::end
+::full
+Figure 1 of the paper, verbatim. Lines beginning `::` are tags; everything else is Markdown. The `install` node holds a keyword line (`dense`), an ordered procedure (`steps`), a warning, and two edges: it `requires` the (here external to the fragment) `concept-virtualenv` node and `precedes` `configure`. The identifier `api-keys` is declared twice with disjoint scopes, so orchestrator and worker resolve the same edge target to different content — reproduced as live nodes near the top of this guide. Note the index: it is a cache of node information and can be regenerated; its rows are `id | type | scope | confidence | keywords` (confidence 1.00 when the node carries none).
+
+Quoted tag lines survive inside the fence because no line inside a code fence is a tag line — the rule demonstrated by this very block.
+::end
+::example
+```text
+::index
+install            | step    | all          | 0.99 | python3.11+,pip,venv,requirements.txt
+api-keys           | step    | orchestrator | 1.00 | vault,prod api key,kv secret
+api-keys           | step    | worker       | 1.00 | api key,request from orchestrator
+::end
+
+::node[id=install type=step confidence=0.99 updated=2025-04 entry=true]
+::dense
+python3.11+|pip|venv|requirements.txt
+::end
+::steps
+1. Create the environment: `python -m venv .venv`
+2. Install dependencies: `pip install -r requirements.txt`
+::end
+::warning
+Never install packages into the system Python.
+::end
+::edges
+  ->[:requires] concept-virtualenv
+  ->[:precedes] configure
+::end
+::end # install
+
+::node[id=api-keys type=step scope=orchestrator]
+Retrieve the production key from Vault and export it for this session.
+::end
+::node[id=api-keys type=step scope=worker]
+Keys are held by the orchestrator. Request one with `get_secret('prod/api-key')`.
+::end
+```
+::end
+::edges
+  ->[:requires] syntax
+  ->[:see-also] api-keys
+::end
+::route
+install procedure example figure 1
+venv python runbook fragment
+::end
+::tests
+Which blocks does the install node in the paper's example contain?
+How are role variants shown in the example?
+::end
+::end # paper-runbook-example
+
+::node[id=__changelog type=meta confidence=1.00 updated=2026-12-22 title="Change records for this file"]
+::dense
+changelog|change records|date action node note
+::end
+::changelog
+2026-12-22 | created | overview | Initial guide written to arXiv:2604.27820v2 specification
+2026-12-22 | created | syntax | Tag-line rules, 22 reserved names, Appendix A grammar
+2026-12-22 | created | nodes-and-blocks | Node attributes and all 17 content blocks with delivery levels
+2026-12-22 | created | edges | Arrow forms, eight core labels, conditional edges
+2026-12-22 | created | scopes-and-facets | Role variants, when facets, split files, view independence
+2026-12-22 | created | api-keys | Paper's orchestrator/worker role-variant pair as live nodes
+2026-12-22 | created | deploy-window | env=prod vs env=staging,dev facet-variant pair
+2026-12-22 | created | protocol | search_index / resolve_context, index forms, guarantees
+2026-12-22 | created | delivery-and-budgets | Dense/full levels, budgets, passages, whole-vs-selective rule
+2026-12-22 | created | markdown-conversion | Transpiler stages, implicit nodes, fidelity check
+2026-12-22 | created | assertions | Declarative post-conditions, retry/escalate decision rule
+2026-12-22 | created | evaluation | Benchmark table, three regularities, stated limitations
+2026-12-22 | created | paper-runbook-example | Verbatim Figure 1 fragment inside a fenced example block
+::end
+::end # __changelog

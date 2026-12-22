@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "og-resolver": {
+      "command": "node",
+      "args": [
+        "/path/to/og-converter-repo/bin/og-mcp.js",
+        "/path/to/your/docs"
+      ]
+    }
+  }
+}
